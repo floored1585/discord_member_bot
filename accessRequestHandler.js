@@ -16,7 +16,7 @@ async function sendWelcomeMessage(client) {
         .setLabel("Request Access")
         .setStyle(ButtonStyle.Primary);
 
-    const newMessageContent = "**Welcome to the Horde's Finest Discord!**\n\nIf you are a new guild member, click the button below to set your server nickname and request full access.\n\u200B";
+    const newMessageContent = "**Welcome to the Horde's Finest Discord!**\n\nIf you are a new guild member (or lost access due to death or name change), click the button below to set your server nickname and request full access.\n\u200B";
 
     if (botMessage) {
         // ✅ If the message exists, edit it instead of sending a new one
