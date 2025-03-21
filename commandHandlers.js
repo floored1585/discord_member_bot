@@ -1,80 +1,99 @@
 const { loadWhitelist, validateUser } = require("./membershipValidator");
 const config = require("./config");
 
+const CLASS_NAMES = [
+    "Hunter",
+    "Warrior",
+    "Mage",
+    "Rogue",
+    "Warlock",
+    "Priest",
+    "Druid",
+    "Shaman",
+    "Paladin"
+];
+
 async function validateAllUsers(interaction) {
-    await interaction.deferReply({ ephemeral: true }); // ✅ Extend response time
+    await interaction.deferReply({ ephemeral: true });
 
     const guild = interaction.guild;
     const members = await guild.members.fetch();
-    let whitelist = await loadWhitelist();
+
+    console.log(`Member audit started by ${interaction.user.tag}...`);
+
+    // 🔄 Pre-load static roles
+    const memberRole = guild.roles.cache.find(r => r.name === config.memberRoleName);
+    const raiderRole = guild.roles.cache.find(r => r.name === config.raiderRoleName);
+    const guestRole = guild.roles.cache.find(r => r.name === config.guestRoleName);
+
+    // 🔄 Pre-load class roles into a map
+    const classRoles = {};
+    for (const className of CLASS_NAMES) {
+        const role = guild.roles.cache.find(r => r.name.toLowerCase() === `${className.toLowerCase()}s`);
+        if (role) {
+            classRoles[className] = role;
+        } else {
+            console.warn(`Missing role for class: ${className}s`);
+        }
+    }
 
     let movedToGuest = 0;
     let validated = 0;
     let skipped = 0;
 
-    console.log(`🔍 Member audit started by ${interaction.user.tag}...`);
+    for (const member of members.values()) {
+        const username = member.nickname || member.user.username;
 
-    const memberList = [...members.values()];
-    const batchSize = 25;
-    const delayBetweenBatches = 2000;
+        if (member.user.bot) {
+            console.log(`Skipping bot: ${username}`);
+            skipped++;
+            continue;
+        }
 
-    for (let i = 0; i < memberList.length; i += batchSize) {
-        const batch = memberList.slice(i, i + batchSize);
-        console.log(`🚀 Processing batch ${Math.ceil(i / batchSize) + 1} (${batch.length} members)...`);
+        if (member.permissions.has("Administrator")) {
+            console.log(`Skipping admin: ${username}`);
+            skipped++;
+            continue;
+        }
 
-        await Promise.all(batch.map(async (member) => {
-            const username = member.nickname || member.user.username;
+        const { isWhitelisted, rank, className } = await validateUser(guild, member, username);
 
-            if (member.user.bot) {
-                console.log(`🤖 Skipping bot: ${username}`);
-                skipped++;
-                return;
-            }
+        if (isWhitelisted) {
+            try {
+                await member.roles.add(memberRole);
+                console.log(`Verified & added 'Members' role to: ${username}`);
 
-            if (member.permissions.has("Administrator")) {
-                console.log(`🛡️ Skipping admin: ${username}`);
-                skipped++;
-                return;
-            }
-
-            const { isWhitelisted, rank } = await validateUser(guild, member, username);
-
-            if (isWhitelisted) {
-                const memberRole = guild.roles.cache.find(r => r.name === config.memberRoleName);
-                try {
-                    await member.roles.add(memberRole);
-                    console.log(`✅ Verified & added 'Members' role to: ${username}`);
-
-                    if (rank === "Raider") {
-                        const raiderRole = guild.roles.cache.find(r => r.name === config.raiderRoleName);
-                        await member.roles.add(raiderRole);
-                        console.log(`🏹 Also added 'Raiders' role to: ${username}`);
-                    }
-                    validated++;
-                } catch (error) {
-                    console.error(`❌ Failed to assign roles to ${username}:`, error);
+                if (rank === "Raider") {
+                    await member.roles.add(raiderRole);
+                    console.log(`Also added 'Raiders' role to: ${username}`);
                 }
-            } else {
-                const guestRole = guild.roles.cache.find(r => r.name === config.guestRoleName);
-                try {
-                    await member.roles.set([guestRole]); // ✅ Remove all other roles
-                    console.log(`🚪 Moved to 'Guest': ${username} (All other roles removed)`);
-                    movedToGuest++;
-                } catch (error) {
-                    console.error(`❌ Failed to move ${username} to 'Guest':`, error);
-                }
-            }
-        }));
 
-        console.log(`⏳ Waiting ${delayBetweenBatches / 1000} seconds before next batch...`);
-        await new Promise(resolve => setTimeout(resolve, delayBetweenBatches));
+                if (className && classRoles[className]) {
+                    await member.roles.add(classRoles[className]);
+                    console.log(`Added class role '${className}s' to: ${username}`);
+                } else if (className) {
+                    console.warn(`No role found for class '${className}s' for ${username}`);
+                }
+
+                validated++;
+            } catch (error) {
+                console.error(`Failed to assign roles to ${username}:`, error);
+            }
+        } else {
+            try {
+                await member.roles.set([guestRole]);
+                console.log(`Moved to 'Guest': ${username} (All other roles removed)`);
+                movedToGuest++;
+            } catch (error) {
+                console.error(`Failed to move ${username} to 'Guest':`, error);
+            }
+        }
     }
 
-    console.log("✅ Validation complete!");
+    console.log("Validation complete!");
 
-    // ✅ Fetch the member-access channel and send the results
     const accessChannel = await guild.channels.fetch(config.memberAccessChannelId);
-    await accessChannel.send(`🔎 **Member Audit Triggered by <@${interaction.user.id}>**\n\n**Results:**\n✅ ${validated} members verified.\n🚪 ${movedToGuest} guests.\n🤖 ${skipped} bots/admins skipped.`);
+    await accessChannel.send(`**Member Audit Triggered by <@${interaction.user.id}>**\n\n**Results:**\n${validated} members verified.\n${movedToGuest} guests.\n${skipped} bots/admins skipped.`);
 
     await interaction.deleteReply();
 }

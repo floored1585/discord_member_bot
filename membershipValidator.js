@@ -12,7 +12,8 @@ const loadWhitelist = () => {
             .on("data", (row) => {
                 let name = row[0]?.trim();
                 let rank = row[1]?.trim(); // Guild Rank
-                if (name) whitelist.push({ name, rank });
+                let className = row[2]?.trim(); // Character Class
+                if (name && className) whitelist.push({ name, rank, className });
             })
             .on("end", () => resolve(whitelist))
             .on("error", reject);
@@ -26,11 +27,10 @@ const validateUser = async (guild, user, username) => {
 
     if (bestMatch.length && bestMatch[0][1] >= config.matchThreshold) {
         let matchedUser = whitelist.find(w => w.name === bestMatch[0][0]);
-        return { isWhitelisted: true, rank: matchedUser.rank };
+        return { isWhitelisted: true, rank: matchedUser.rank, className: matchedUser.className };
     } else {
         return { isWhitelisted: false };
     }
 };
 
 module.exports = { validateUser, loadWhitelist };
-
