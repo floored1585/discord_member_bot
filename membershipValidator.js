@@ -20,13 +20,17 @@ const loadWhitelist = () => {
     });
 };
 
-// Validate members against the whitelist
+// Validate members against the whitelist with partial match support
 const validateUser = async (guild, user, username) => {
     let whitelist = await loadWhitelist();
-    let bestMatch = fuzz.extract(username, whitelist.map(w => w.name), { scorer: fuzz.ratio, limit: 1 });
+    let usernameLower = username.toLowerCase();
 
-    if (bestMatch.length && bestMatch[0][1] >= config.matchThreshold) {
-        let matchedUser = whitelist.find(w => w.name === bestMatch[0][0]);
+    // Look for a whitelist entry that is a substring of the Discord name
+    let matchedUser = whitelist.find(w => {
+        return usernameLower.includes(w.name.toLowerCase());
+    });
+
+    if (matchedUser) {
         return { isWhitelisted: true, rank: matchedUser.rank, className: matchedUser.className };
     } else {
         return { isWhitelisted: false };
@@ -34,3 +38,4 @@ const validateUser = async (guild, user, username) => {
 };
 
 module.exports = { validateUser, loadWhitelist };
+
